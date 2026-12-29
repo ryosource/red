@@ -1,0 +1,147 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>赤シートノート</title>
+<meta name="claude:search" content="ノートのPDFや画像を分類して保存し、赤シートで赤やオレンジの文字を隠して暗記する勉強アプリ。メニュー画面と学習画面を左右のスワイプで行き来する。">
+<style>
+:root{--bg:#e9ecf1;--fg:#1c2433;--bar:#fff;--on:#d62f3c;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#161a22;--fg:#e8ebf2;--bar:#232936;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#161a22;--fg:#e8ebf2;--bar:#232936;color-scheme:dark}
+:root{box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font-family:system-ui,sans-serif;touch-action:pan-y pan-x;overflow-x:hidden}
+header{position:sticky;top:env(safe-area-inset-top,0px);z-index:20;background:var(--bar);display:flex;gap:8px;padding:8px}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bar);z-index:20}
+button,.btn,input,select{font:inherit;font-size:16px;padding:10px 12px;border-radius:8px;border:1px solid #8886;background:var(--bar);color:var(--fg)}
+[aria-pressed=true],.primary{background:var(--on);color:#fff;border-color:var(--on)}
+header button{flex:1}
+input[type=file]{position:absolute;opacity:0;width:1px}
+section{min-height:80vh;animation:l .25s}#study{animation-name:r}
+@keyframes l{from{transform:translateX(-40px);opacity:0}}@keyframes r{from{transform:translateX(40px);opacity:0}}
+@media(prefers-reduced-motion:reduce){section{animation:none}}
+#menu{padding:12px;max-width:700px;margin:auto}
+.add{display:block;text-align:center}
+h2{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin:24px 0 8px}
+h2 button,.row button{font-size:14px;font-weight:400}
+.row{display:flex;gap:8px;margin-bottom:8px}.row .open{flex:1;text-align:left;min-width:0;overflow-wrap:anywhere}
+#main{padding:8px 4px 60vh;max-width:1200px;margin:auto;overflow-x:auto;--z:100%}
+.page{position:relative;width:var(--z);margin-bottom:12px;background:#fff}
+.page canvas{display:block;width:100%}
+.page canvas.f{position:absolute;inset:0;clip-path:inset(0 0 100% 0)}
+#sheet{position:fixed;left:0;width:100%;top:35%;height:55%;z-index:10;touch-action:none;border:3px solid var(--on)}
+#size{position:absolute;bottom:0;right:0;width:56px;height:56px;background:var(--on);clip-path:polygon(100% 0,100% 100%,0 100%)}
+dialog{width:min(92vw,400px);border:0;border-radius:12px;background:var(--bar);color:var(--fg)}
+dialog>*{display:block;width:100%;margin:0 0 10px;text-align:center}dialog input{text-align:left}
+[hidden]{display:none!important}
+</style></head><body>
+<header>
+<button id="tm">メニュー</button><button id="ts">学習</button><button id="red" aria-pressed="true">赤シート</button>
+</header>
+<section id="menu">
+<label class="btn primary add">ノートを追加<input type="file" id="file" accept="application/pdf,image/*" multiple></label>
+<p id="status" role="status"></p>
+<div id="list"></div>
+<button id="update">アプリを更新</button> <small>バージョン 1</small>
+</section>
+<section id="study" hidden><div id="main"></div></section>
+<div id="sheet" hidden><div id="size" aria-label="赤シートの大きさ"></div></div>
+<dialog id="dlg">
+<label for="nm">ノートの名前</label><input id="nm">
+<label for="fd">分類の名前</label><input id="fd" list="fds" placeholder="例：日本史"><datalist id="fds"></datalist>
+<button class="primary" id="ok">保存する</button>
+<label class="btn" id="repl">中身を差し替える<input type="file" id="upd" accept="application/pdf,image/*" multiple></label>
+<button id="del">削除</button><button id="cancel">閉じる</button>
+</dialog>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script>
+const $=id=>document.getElementById(id),main=$('main'),sheet=$('sheet'),dlg=$('dlg');
+let notes=[],shown=null,edit=null,red=true,pinch=false,z=100,job=0;
+const db=new Promise((ok,ng)=>{const q=indexedDB.open('akasheet',1);q.onupgradeneeded=()=>q.result.createObjectStore('notes',{keyPath:'id'});q.onsuccess=()=>ok(q.result);q.onerror=()=>ng(q.error)});
+db.catch(()=>{});
+const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,ng)=>{const t=d.transaction('notes',mode),q=fn(t.objectStore('notes'));t.oncomplete=()=>ok(q.result);t.onabort=()=>ng(t.error)})};
+const say=t=>$('status').textContent=t;
+async function save(n){try{await tx('readwrite',s=>s.put(n));say('')}catch(e){say('保存できませんでした。このまま閉じると変更は消えます。')}}
+function el(tag,text,fn){const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;return e}
+function list(){
+ const box=$('list');box.textContent='';$('fds').textContent='';
+ const groups={};notes.forEach(n=>(groups[n.folder||'未分類']??=[]).push(n));
+ if(!notes.length)box.append(el('p','まだノートがありません。追加すると、ここに分類ごとに並びます。左にスワイプすると見本で試せます。'));
+ Object.keys(groups).sort().forEach(g=>{
+  const h=el('h2',g);$('fds').append(new Option(g));
+  if(g!=='未分類')h.append(el('button','分類名を変更',()=>{
+   const i=document.createElement('input');i.value=g;h.textContent='';
+   h.append(i,el('button','保存',async()=>{const v=i.value.trim();for(const n of groups[g]){n.folder=v;await save(n)}list()}));i.focus()}));
+  box.append(h);
+  groups[g].forEach(n=>{const r=el('div','');r.className='row';const o=el('button',n.name,()=>{load(n);go(true)});o.className='open';r.append(o,el('button','編集',()=>settings(n)));box.append(r)});
+ });
+}
+function settings(n){edit=n;$('nm').value=n.name;$('fd').value=n.folder||'';$('del').textContent='削除';dlg.showModal()}
+$('ok').onclick=async()=>{edit.name=$('nm').value.trim()||edit.name;edit.folder=$('fd').value.trim();if(!notes.includes(edit))notes.push(edit);dlg.close();await save(edit);list()};
+$('cancel').onclick=()=>dlg.close();
+$('del').onclick=async e=>{if(e.target.textContent==='削除'){e.target.textContent='もう一度押すと削除';return}
+ try{await tx('readwrite',s=>s.delete(edit.id))}catch(x){say('削除できませんでした');dlg.close();return}
+ notes=notes.filter(n=>n!==edit);if(shown===edit.id){shown=null;sample()}dlg.close();list()};
+const read=l=>Promise.all([...l].map(async f=>({type:f.type,data:await f.arrayBuffer()})));
+$('file').onchange=async e=>{if(!e.target.files.length)return;const name=e.target.files[0].name.replace(/\.[^.]+$/,''),files=await read(e.target.files);e.target.value='';
+ const n={id:String(Date.now()),name,folder:'',files};if(!await load(n)){say('読み込めませんでした。PDF、PNG、JPEGで書き出してください。');return}
+ notes.push(n);await save(n);list();settings(n)};
+$('upd').onchange=async e=>{if(!e.target.files.length)return;const files=await read(e.target.files),n=edit;e.target.value='';dlg.close();
+ if(await load({...n,id:'new',files})){n.files=files;shown=n.id;await save(n);say('中身を差し替えました')}else{shown=null;say('差し替えできませんでした。前の中身のままです。')}};
+function clip(){
+ const s=sheet.getBoundingClientRect();
+ main.querySelectorAll('.page').forEach(p=>{const r=p.getBoundingClientRect(),t=Math.max(0,s.top-r.top),b=Math.max(0,r.bottom-s.bottom),l=Math.max(0,s.left-r.left),ri=Math.max(0,r.right-s.right);
+  p.children[1].style.clipPath=sheet.hidden||t+b>=r.height||l+ri>=r.width?'inset(0 0 100% 0)':`inset(${t}px ${ri}px ${b}px ${l}px)`});
+}
+function canvas(w,h){const c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,w,h);return[c,x]}
+function addPage(c){
+ const f=document.createElement('canvas');f.width=c.width;f.height=c.height;f.className='f';
+ const d=c.getContext('2d').getImageData(0,0,c.width,c.height),a=d.data;
+ for(let i=0;i<a.length;i+=4){const r=a[i],g=a[i+1],b=a[i+2],hit=r>130&&r-g>35&&r-b>5;a[i]=hit?255:r;a[i+1]=hit?80:g*80/255;a[i+2]=hit?80:b*80/255}
+ f.getContext('2d').putImageData(d,0,0);const p=el('div','');p.className='page';p.append(c,f);main.append(p);clip();
+}
+async function load(n){
+ if(shown===n.id)return true;
+ const my=++job;shown=null;main.textContent='読み込み中…';
+ try{
+  let first=true;const add=c=>{if(first){main.textContent='';first=false}addPage(c)};
+  for(const file of n.files){
+   if(file.type==='application/pdf'){
+    const pdf=await pdfjsLib.getDocument({data:file.data.slice(0)}).promise;
+    for(let i=1;i<=Math.min(pdf.numPages,30);i++){const pg=await pdf.getPage(i),v=pg.getViewport({scale:1}),vp=pg.getViewport({scale:1400/v.width}),[c,x]=canvas(vp.width,vp.height);await pg.render({canvasContext:x,viewport:vp}).promise;if(my!==job)return true;add(c)}
+   }else{
+    const im=await createImageBitmap(new Blob([file.data],{type:file.type})),k=Math.min(1,1400/im.width),[c,x]=canvas(im.width*k,im.height*k);x.drawImage(im,0,0,c.width,c.height);if(my!==job)return true;add(c);
+   }
+  }
+  shown=n.id;return true;
+ }catch(e){main.textContent='読み込めませんでした。';return false}
+}
+function sample(){job++;main.textContent='';const [c,x]=canvas(700,600);x.font='32px sans-serif';
+ [['鎌倉幕府を開いたのは','源頼朝'],['江戸幕府を開いたのは','徳川家康'],['水の化学式は','H₂O'],['光合成を行う場所は','葉緑体']].forEach(([q,a],i)=>{x.fillStyle='#222';x.fillText(q,40,80+i*135);x.fillStyle='#e0202c';x.fillText(a,80,130+i*135)});addPage(c)}
+function go(study){
+ $('menu').hidden=study;$('study').hidden=!study;sheet.hidden=!study||!red;$('red').hidden=!study;
+ $('tm').setAttribute('aria-pressed',!study);$('ts').setAttribute('aria-pressed',study);scrollTo(0,0);setTimeout(clip,300);
+}
+$('tm').onclick=()=>go(false);$('ts').onclick=()=>go(true);
+$('red').onclick=()=>{red=!red;sheet.hidden=!red;$('red').setAttribute('aria-pressed',red);clip()};
+function drag(h,fn){let s;h.onpointerdown=e=>{e.stopPropagation();s={x:e.clientX,y:e.clientY,l:sheet.offsetLeft,t:sheet.offsetTop,w:sheet.offsetWidth,h:sheet.offsetHeight};h.setPointerCapture(e.pointerId)};
+ h.onpointermove=e=>{if(h.hasPointerCapture(e.pointerId)&&!pinch){fn(s,e.clientX-s.x,e.clientY-s.y);clip()}}}
+const lim=(v,a,b)=>Math.max(a,Math.min(b,v))+'px';
+drag(sheet,(s,x,y)=>{sheet.style.left=lim(s.l+x,80-s.w,innerWidth-80);sheet.style.top=lim(s.t+y,0,innerHeight-60)});
+drag($('size'),(s,x,y)=>{sheet.style.left=s.l+'px';sheet.style.width=lim(s.w+x,140,innerWidth*2);sheet.style.height=lim(s.h+y,100,innerHeight*1.5)});
+let pd,pz,sw;
+const dist=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+function zoom(v){z=Math.max(100,Math.min(300,v));main.style.setProperty('--z',z+'%');clip()}
+addEventListener('touchstart',e=>{const t=e.touches;sw=null;
+ if(t.length===1){pinch=false;if(!dlg.open&&!e.target.closest('#sheet,input,header'))sw=[t[0].clientX,t[0].clientY]}
+ else{pinch=true;pd=dist(t);pz=z}});
+addEventListener('touchmove',e=>{if(e.touches.length===2&&pd&&!$('study').hidden){e.preventDefault();zoom(pz*dist(e.touches)/pd)}},{passive:false});
+addEventListener('touchend',e=>{if(!sw||pinch)return;const x=e.changedTouches[0].clientX-sw[0],y=e.changedTouches[0].clientY-sw[1];sw=null;
+ if(Math.abs(x)<70||Math.abs(x)<Math.abs(y)*2)return;
+ if(x<0&&$('study').hidden)go(true);else if(x>0&&!$('study').hidden&&z===100)go(false)});
+addEventListener('wheel',e=>{if(e.ctrlKey&&!$('study').hidden){e.preventDefault();zoom(z-e.deltaY)}},{passive:false});
+addEventListener('scroll',clip);addEventListener('resize',clip);main.addEventListener('scroll',clip);
+$('update').onclick=async()=>{if(!location.hostname.endsWith('github.io')){location.reload();return}say('更新を確認中…');try{const r=await fetch(location.href,{cache:'reload'});if(!r.ok)throw 0;location.reload()}catch(e){say('更新できませんでした。通信を確認して、もう一度押してください。')}};
+sample();go(false);
+tx('readonly',s=>s.getAll()).then(a=>{notes=a;list()}).catch(()=>{list();say('この環境ではノートを保存できません')});
+</script></body></html>

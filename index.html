@@ -2,6 +2,8 @@
 <html lang="ja"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>赤シートノート</title>
+<link rel="apple-touch-icon" href="apple-touch-icon.png?v=2">
+<meta name="apple-mobile-web-app-title" content="赤シート">
 <meta name="claude:search" content="ノートのPDFや画像を分類して保存し、赤シートで赤やオレンジの文字を隠して暗記する勉強アプリ。メニュー画面と学習画面を左右のスワイプで行き来する。">
 <style>
 :root{--bg:#e9ecf1;--fg:#1c2433;--bar:#fff;--on:#d62f3c;color-scheme:light}
@@ -41,7 +43,7 @@ dialog>*{display:block;width:100%;margin:0 0 10px;text-align:center}dialog input
 <label class="btn primary add">ノートを追加<input type="file" id="file" accept="application/pdf,image/*" multiple></label>
 <p id="status" role="status"></p>
 <div id="list"></div>
-<button id="update">アプリを更新</button> <small>バージョン 1</small>
+<button id="update">アプリを更新</button> <small>バージョン 2</small>
 </section>
 <section id="study" hidden><div id="main"></div></section>
 <div id="sheet" hidden><div id="size" aria-label="赤シートの大きさ"></div></div>

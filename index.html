@@ -21,6 +21,7 @@ input[type=file]{position:absolute;opacity:0;width:1px}
 section{min-height:80vh;animation:l .25s}#study{animation-name:r}
 @keyframes l{from{transform:translateX(-40px);opacity:0}}@keyframes r{from{transform:translateX(40px);opacity:0}}
 @media(prefers-reduced-motion:reduce){section{animation:none}}
+#bar{display:flex;align-items:center;gap:8px;padding:8px;text-align:center}#bar span{flex:1;min-width:0;overflow-wrap:anywhere}#bar button{min-width:56px}
 #menu{padding:12px;max-width:700px;margin:auto}
 .add{display:block;text-align:center}
 h2{display:flex;justify-content:space-between;align-items:center;font-size:18px;margin:24px 0 8px}
@@ -43,9 +44,9 @@ dialog>*{display:block;width:100%;margin:0 0 10px;text-align:center}dialog input
 <label class="btn primary add">ノートを追加<input type="file" id="file" accept="application/pdf,image/*" multiple></label>
 <p id="status" role="status"></p>
 <div id="list"></div>
-<button id="update">アプリを更新</button> <small>バージョン 2</small>
+<button id="update">アプリを更新</button> <small>バージョン 3</small>
 </section>
-<section id="study" hidden><div id="main"></div></section>
+<section id="study" hidden><div id="bar" hidden><button id="prev" aria-label="前のノート">‹</button><span id="ttl"></span><button id="next" aria-label="次のノート">›</button></div><div id="main"></div></section>
 <div id="sheet" hidden><div id="size" aria-label="赤シートの大きさ"></div></div>
 <dialog id="dlg">
 <label for="nm">ノートの名前</label><input id="nm">
@@ -87,7 +88,7 @@ $('del').onclick=async e=>{if(e.target.textContent==='削除'){e.target.textCont
 const read=l=>Promise.all([...l].map(async f=>({type:f.type,data:await f.arrayBuffer()})));
 $('file').onchange=async e=>{if(!e.target.files.length)return;const name=e.target.files[0].name.replace(/\.[^.]+$/,''),files=await read(e.target.files);e.target.value='';
  const n={id:String(Date.now()),name,folder:'',files};if(!await load(n)){say('読み込めませんでした。PDF、PNG、JPEGで書き出してください。');return}
- notes.push(n);await save(n);list();settings(n)};
+ notes.push(n);await save(n);list();title();settings(n)};
 $('upd').onchange=async e=>{if(!e.target.files.length)return;const files=await read(e.target.files),n=edit;e.target.value='';dlg.close();
  if(await load({...n,id:'new',files})){n.files=files;shown=n.id;await save(n);say('中身を差し替えました')}else{shown=null;say('差し替えできませんでした。前の中身のままです。')}};
 function clip(){
@@ -102,7 +103,14 @@ function addPage(c){
  for(let i=0;i<a.length;i+=4){const r=a[i],g=a[i+1],b=a[i+2],hit=r>130&&r-g>35&&r-b>5;a[i]=hit?255:r;a[i+1]=hit?80:g*80/255;a[i+2]=hit?80:b*80/255}
  f.getContext('2d').putImageData(d,0,0);const p=el('div','');p.className='page';p.append(c,f);main.append(p);clip();
 }
+let cur=null;
+const order=()=>[...notes].sort((a,b)=>{const x=a.folder||'未分類',y=b.folder||'未分類';return x<y?-1:x>y?1:0});
+function title(){const a=order(),i=a.findIndex(n=>n.id===cur);$('bar').hidden=i<0;if(i<0)return;$('ttl').textContent=`${a[i].name}（${i+1}/${a.length}）`;$('prev').disabled=i===0;$('next').disabled=i===a.length-1}
+function turn(d){const a=order(),n=a[a.findIndex(n=>n.id===cur)+d];if(!n)return false;z=100;main.style.setProperty('--z','100%');scrollTo(0,0);load(n);
+ $('study').style.animationName='none';void $('study').offsetWidth;$('study').style.animationName=d>0?'r':'l';return true}
+$('prev').onclick=()=>turn(-1);$('next').onclick=()=>turn(1);
 async function load(n){
+ if(n.id!=='new'){cur=n.id;title()}
  if(shown===n.id)return true;
  const my=++job;shown=null;main.textContent='読み込み中…';
  try{
@@ -118,9 +126,10 @@ async function load(n){
   shown=n.id;return true;
  }catch(e){main.textContent='読み込めませんでした。';return false}
 }
-function sample(){job++;main.textContent='';const [c,x]=canvas(700,600);x.font='32px sans-serif';
+function sample(){job++;cur=null;title();main.textContent='';const [c,x]=canvas(700,600);x.font='32px sans-serif';
  [['鎌倉幕府を開いたのは','源頼朝'],['江戸幕府を開いたのは','徳川家康'],['水の化学式は','H₂O'],['光合成を行う場所は','葉緑体']].forEach(([q,a],i)=>{x.fillStyle='#222';x.fillText(q,40,80+i*135);x.fillStyle='#e0202c';x.fillText(a,80,130+i*135)});addPage(c)}
 function go(study){
+ title();
  $('menu').hidden=study;$('study').hidden=!study;sheet.hidden=!study||!red;$('red').hidden=!study;
  $('tm').setAttribute('aria-pressed',!study);$('ts').setAttribute('aria-pressed',study);scrollTo(0,0);setTimeout(clip,300);
 }
@@ -140,7 +149,7 @@ addEventListener('touchstart',e=>{const t=e.touches;sw=null;
 addEventListener('touchmove',e=>{if(e.touches.length===2&&pd&&!$('study').hidden){e.preventDefault();zoom(pz*dist(e.touches)/pd)}},{passive:false});
 addEventListener('touchend',e=>{if(!sw||pinch)return;const x=e.changedTouches[0].clientX-sw[0],y=e.changedTouches[0].clientY-sw[1];sw=null;
  if(Math.abs(x)<70||Math.abs(x)<Math.abs(y)*2)return;
- if(x<0&&$('study').hidden)go(true);else if(x>0&&!$('study').hidden&&z===100)go(false)});
+ if($('study').hidden){if(x<0)go(true)}else if(z===100&&!turn(x<0?1:-1)&&x>0)go(false)});
 addEventListener('wheel',e=>{if(e.ctrlKey&&!$('study').hidden){e.preventDefault();zoom(z-e.deltaY)}},{passive:false});
 addEventListener('scroll',clip);addEventListener('resize',clip);main.addEventListener('scroll',clip);
 $('update').onclick=async()=>{if(!location.hostname.endsWith('github.io')){location.reload();return}say('更新を確認中…');try{const r=await fetch(location.href,{cache:'reload'});if(!r.ok)throw 0;location.reload()}catch(e){say('更新できませんでした。通信を確認して、もう一度押してください。')}};

@@ -44,7 +44,7 @@ dialog>*{display:block;width:100%;margin:0 0 10px;text-align:center}dialog input
 <label class="btn primary add">ノートを追加<input type="file" id="file" accept="application/pdf,image/*" multiple></label>
 <p id="status" role="status"></p>
 <div id="list"></div>
-<button id="update">アプリを更新</button> <small>バージョン 5</small>
+<button id="update">アプリを更新</button> <small>バージョン 6</small>
 </section>
 <section id="study" hidden><div id="bar" hidden><button id="prev" aria-label="前のノート">‹</button><span id="ttl"></span><button id="next" aria-label="次のノート">›</button></div><div id="main"></div></section>
 <div id="sheet" hidden><div id="size" aria-label="赤シートの大きさ"></div></div>
@@ -66,18 +66,21 @@ const tx=async(mode,fn)=>{const d=await db;return new Promise((ok,ng)=>{const t=
 const say=t=>$('status').textContent=t;
 async function save(n){try{await tx('readwrite',s=>s.put(n));say('')}catch(e){say('保存できませんでした。このまま閉じると変更は消えます。')}}
 function el(tag,text,fn){const e=document.createElement(tag);e.textContent=text;if(fn)e.onclick=fn;return e}
+const opened=new Set();
 function list(){
  const box=$('list');box.textContent='';$('fds').textContent='';
  const groups={};notes.forEach(n=>(groups[n.folder||'未分類']??=[]).push(n));
  if(!notes.length)box.append(el('p','まだノートがありません。追加すると、ここに分類ごとに並びます。左にスワイプすると見本で試せます。'));
  Object.keys(groups).sort().forEach(g=>{
-  const h=el('h2',g);$('fds').append(new Option(g));
+  const h=el('h2',''),inner=document.createElement('div'),label=()=>(inner.hidden?'▸ ':'▾ ')+g+`（${groups[g].length}）`;inner.hidden=!opened.has(g);
+  const fold=el('button',label(),()=>{inner.hidden=!inner.hidden;inner.hidden?opened.delete(g):opened.add(g);fold.textContent=label()});fold.style.cssText='flex:1;min-width:0;text-align:left;font-size:17px;margin-right:8px';h.append(fold);$('fds').append(new Option(g));
   const add=el('label','＋追加'),inp=document.createElement('input');add.className='btn';add.style.fontSize='14px';inp.type='file';inp.multiple=true;inp.accept='application/pdf,image/*';inp.onchange=e=>addNote(e,g==='未分類'?'':g);add.append(inp);
   if(g!=='未分類')h.append(el('button','分類名を変更',()=>{
    const i=document.createElement('input');i.value=g;h.textContent='';
    h.append(i,el('button','保存',async()=>{const v=i.value.trim();for(const n of groups[g]){n.folder=v;await save(n)}list()}));i.focus()}));
   h.append(add);box.append(h);
-  groups[g].forEach(n=>{const r=el('div','');r.className='row';const o=el('button',n.name,()=>{load(n);go(true)});o.className='open';r.append(o,el('button','編集',()=>settings(n)));box.append(r)});
+  groups[g].forEach(n=>{const r=el('div','');r.className='row';const o=el('button',n.name,()=>{load(n);go(true)});o.className='open';r.append(o,el('button','編集',()=>settings(n)));inner.append(r)});
+  box.append(inner);
  });
 }
 function settings(n){edit=n;$('nm').value=n.name;$('fd').value=n.folder||'';$('del').textContent='削除';dlg.showModal()}

@@ -44,7 +44,7 @@ dialog>*{display:block;width:100%;margin:0 0 10px;text-align:center}dialog input
 <label class="btn primary add">ノートを追加<input type="file" id="file" accept="application/pdf,image/*" multiple></label>
 <p id="status" role="status"></p>
 <div id="list"></div>
-<button id="update">アプリを更新</button> <small>バージョン 4</small>
+<button id="update">アプリを更新</button> <small>バージョン 5</small>
 </section>
 <section id="study" hidden><div id="bar" hidden><button id="prev" aria-label="前のノート">‹</button><span id="ttl"></span><button id="next" aria-label="次のノート">›</button></div><div id="main"></div></section>
 <div id="sheet" hidden><div id="size" aria-label="赤シートの大きさ"></div></div>
@@ -72,10 +72,11 @@ function list(){
  if(!notes.length)box.append(el('p','まだノートがありません。追加すると、ここに分類ごとに並びます。左にスワイプすると見本で試せます。'));
  Object.keys(groups).sort().forEach(g=>{
   const h=el('h2',g);$('fds').append(new Option(g));
+  const add=el('label','＋追加'),inp=document.createElement('input');add.className='btn';add.style.fontSize='14px';inp.type='file';inp.multiple=true;inp.accept='application/pdf,image/*';inp.onchange=e=>addNote(e,g==='未分類'?'':g);add.append(inp);
   if(g!=='未分類')h.append(el('button','分類名を変更',()=>{
    const i=document.createElement('input');i.value=g;h.textContent='';
    h.append(i,el('button','保存',async()=>{const v=i.value.trim();for(const n of groups[g]){n.folder=v;await save(n)}list()}));i.focus()}));
-  box.append(h);
+  h.append(add);box.append(h);
   groups[g].forEach(n=>{const r=el('div','');r.className='row';const o=el('button',n.name,()=>{load(n);go(true)});o.className='open';r.append(o,el('button','編集',()=>settings(n)));box.append(r)});
  });
 }
@@ -86,8 +87,9 @@ $('del').onclick=async e=>{if(e.target.textContent==='削除'){e.target.textCont
  try{await tx('readwrite',s=>s.delete(edit.id))}catch(x){say('削除できませんでした');dlg.close();return}
  notes=notes.filter(n=>n!==edit);if(shown===edit.id){shown=null;sample()}dlg.close();list()};
 const read=l=>Promise.all([...l].map(async f=>({type:f.type,data:await f.arrayBuffer()})));
-$('file').onchange=async e=>{if(!e.target.files.length)return;const name=e.target.files[0].name.replace(/\.[^.]+$/,''),files=await read(e.target.files);e.target.value='';
- const n={id:String(Date.now()),name,folder:'',files};if(!await load(n)){say('読み込めませんでした。PDF、PNG、JPEGで書き出してください。');return}
+$('file').onchange=e=>addNote(e,'');
+async function addNote(e,folder){if(!e.target.files.length)return;const name=e.target.files[0].name.replace(/\.[^.]+$/,''),files=await read(e.target.files);e.target.value='';
+ const n={id:String(Date.now()),name,folder,files};if(!await load(n)){say('読み込めませんでした。PDF、PNG、JPEGで書き出してください。');return}
  notes.push(n);await save(n);list();title();settings(n)};
 $('upd').onchange=async e=>{if(!e.target.files.length)return;const files=await read(e.target.files),n=edit;e.target.value='';dlg.close();
  if(await load({...n,id:'new',files})){n.files=files;shown=n.id;await save(n);say('中身を差し替えました')}else{shown=null;say('差し替えできませんでした。前の中身のままです。')}};
